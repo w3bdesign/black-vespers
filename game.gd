@@ -1,0 +1,507 @@
+extends Node2D
+
+const JOBS = ["Necromancer","Warlock","Death Knight"]
+const SPELLS = [["Bone Shard","Drain Life","Raise Dead"],["Hellfire","Curse","Inferno"],["Dark Strike","Soul Shield","Death Grip"]]
+const NOTES = [["Pierce a foe with a shard of bone.","Steal health from your target.","Bind a fallen guard as your servant."],
+	["Burn a single target.","Weaken and slow a foe for 9 seconds.","Scorch every visible foe within 5 tiles."],
+	["Crush a foe at close range.","Absorb 75% of damage for 9 seconds.","Drag a distant foe to your feet."]]
+const COSTS = [7,14,26]
+const ENEMIES = ["Sentinel","Longbow","Cleric","High Inquisitor","Paladin"]
+const PRESETS = ["Low","Medium","High"]
+const SIZES = [Vector2i(320,180),Vector2i(480,270),Vector2i(640,360)]
+const PANELS = ["map","pack","book","pause"]
+var abbey = preload("res://abbey.gd").new()
+var state = "title"
+var pos = Vector2(15,30)
+var yaw = 0.0
+var job = 0
+var spell = 0
+var hp = 100.0
+var mana = 80.0
+var xp = 0
+var souls = 0
+var potions = 2
+var sigils = 0
+var ring = false
+var equipped = false
+var mobs = []
+var items = []
+var graves = []
+var ally
+var seen = {}
+var sparks = []
+var clock = 0.0
+var stride = 0.0
+var cooldown = 0.0
+var shield = 0.0
+var flash = 0.0
+var notice = ""
+var timer = 0.0
+var quality = 1
+var slow = 0.0
+var fps = false
+var muted = false
+var bench = []
+var bench_start = 0
+var bench_frames = 0
+var old_quality = 1
+var closing = false
+var drone = AudioStreamPlayer.new()
+var sounds = []
+var sound_idx = 0
+
+func shutdown():
+	if closing:
+		return
+	closing = true
+	set_process(false)
+	set_process_input(false)
+	hide()
+	drone.stop()
+	for player in sounds:
+		player.stop()
+	await get_tree().create_timer(0.25).timeout
+	get_tree().quit()
+
+func _ready():
+	get_tree().auto_accept_quit = false
+	Engine.max_fps = 60
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	abbey.setup(self)
+	set_quality(1)
+	for i in 6:
+		var player = AudioStreamPlayer.new()
+		player.volume_db = -6
+		add_child(player)
+		sounds.append(player)
+	add_child(drone)
+	drone.stream = preload("res://art/drone.wav")
+	drone.volume_db = -14
+	drone.finished.connect(func(): drone.play())
+	drone.play()
+	reset()
+	view()
+
+func sound(id):
+	var s = sounds[sound_idx]
+	s.stream = load("res://art/%s.wav" % id)
+	s.play()
+	sound_idx = (sound_idx+1)%sounds.size()
+
+func set_quality(n):
+	quality = n
+	abbey.viewport.size = SIZES[n]
+	abbey.camera.far = [15,25,40][n]
+	slow = 0.0
+
+func level():
+	return mini(3,1+floori(xp/4.0))
+
+func max_hp():
+	return [100,85,145][job]+10*(level()-1)+sigils*10
+
+func max_mp():
+	return [105,125,70][job]+10*(level()-1)
+
+func mode(next):
+	state = next
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if state=="play" else Input.MOUSE_MODE_VISIBLE
+	if state=="title":
+		reset()
+
+func reset():
+	for group in [mobs,items,graves]:
+		for obj in group:
+			obj.node.queue_free()
+		group.clear()
+	if ally:
+		ally.node.queue_free()
+	ally = null
+	seen.clear()
+	sparks.clear()
+	pos = Vector2(15,30)
+	yaw = 0
+	clock = 0
+	spell = 0
+	xp = 0
+	souls = 0
+	potions = 2
+	sigils = 0
+	ring = false
+	equipped = false
+	hp = max_hp()
+	mana = max_mp()
+	cooldown = 0
+	shield = 0
+	flash = 0
+	abbey.gate.visible = true
+	abbey.secret.visible = true
+	for entry in [[15,24,0],[16,18,1],[11,19,0],[18,17,2],[15,14,4],
+			[4,17,0],[3,14,2],[3,23,1],[26,18,4],[27,14,1],[27,23,0],
+			[15,9,4],[13,5,1],[17,5,2],[15,3,3]]:
+		var p = Vector2(entry[0],entry[1])
+		var kind = entry[2]
+		var life = [54,43,55,380,98][kind]
+		var size = [1.65,1.55,1.65,2.55,1.94][kind]
+		var node = abbey.sprite(str(3+mini(kind,3)),p,size*0.625,size)
+		if kind==4:
+			node.modulate = Color("b2cbff")
+		mobs.append(dict_enemy(kind,p,node,life))
+	for p in [Vector2(3,14),Vector2(27,14),Vector2(15,12)]:
+		spawn("shrine",p,2.0)
+	for p in [Vector2(13,29),Vector2(4,27),Vector2(11,14),Vector2(28,19),Vector2(15,7)]:
+		spawn("elixir",p,1.2)
+	spawn("relic",Vector2(27,27),1.5)
+	spawn("relic",Vector2(23,4),1.5)
+	tell("Corrupt the three golden shrines.   [M] Map")
+
+func dict_enemy(kind,p,node,life):
+	return {"kind":kind,"p":p,"node":node,"hp":life,"life":life,"wait":1.35,"curse":0.0,"hit":0.0,"base":node.modulate}
+
+func spawn(id,p,size):
+	items.append({"id":id,"p":p,"node":abbey.sprite(id,p,size/2,size)})
+
+func tell(msg):
+	notice = msg
+	timer = 3.2
+
+func forward():
+	return Vector2(-sin(yaw),-cos(yaw))
+
+func aim():
+	var best = null
+	var distance = minf(9.0,abbey.camera.far/abbey.CELL-0.1)
+	for m in mobs:
+		var v = m.p-pos
+		if v.length()<distance and forward().dot(v)>0 and absf(forward().cross(v))<0.39 and abbey.clear(pos,m.p):
+			distance = v.length()
+			best = m
+	return best
+
+func damage(m,amount):
+	m.hp -= amount*(1.7 if m.curse>0 else 1.0)
+	m.hit = 0.18
+	if m.hp>0:
+		return
+	mobs.erase(m)
+	graves.append(m)
+	m.node.scale.y = 0.13
+	m.node.position.y = 0.12
+	m.node.modulate = Color("865262")
+	var before = level()
+	xp += 1
+	souls += 1
+	mana = minf(max_mp(),mana+8)
+	if level()>before:
+		hp = max_hp()
+		mana = max_mp()
+		tell("Level %d   •   %s unlocked   [%d]" % [level(),SPELLS[job][level()-1],level()])
+		sound("chime")
+	if m.kind==3:
+		mode("won")
+		sound("doom")
+
+func attack(magic):
+	if cooldown>0 or state!="play":
+		return
+	var m = aim()
+	var id = job*3+spell if magic else -1
+	if magic and mana<COSTS[spell]:
+		tell("Not enough mana")
+		return
+	if id==2 and graves.is_empty():
+		tell("Slay a foe to raise a servant")
+		return
+	if id not in [2,5,7] and (not m or ((id==6 or (id==-1 and job==2)) and m.p.distance_to(pos)>1.65)):
+		tell("Aim at a closer foe")
+		return
+	if magic:
+		mana -= COSTS[spell]
+	cooldown = 0.48 if not magic else 0.72
+	sound("cast")
+	for i in [5,12,22][quality]:
+		sparks.append([Vector2(randf_range(-240,240),randf_range(-180,120)),0.34])
+	var power = 1.0+0.15*(level()-1)+(0.28 if equipped else 0.0)
+	match id:
+		-1: damage(m,(24 if job==2 else 12)*power)
+		0,3,6: damage(m,[28,0,0,33,0,0,57][id]*power)
+		1:
+			hp = minf(max_hp(),hp+18)
+			damage(m,24*power)
+		2:
+			if ally:
+				ally.node.queue_free()
+			var body = graves.pop_back()
+			body.node.queue_free()
+			ally = {"p":pos,"node":abbey.sprite("7",pos,0.85,1.36),"wait":0.0}
+		4:
+			m.curse = 9
+			damage(m,12*power)
+		5:
+			for foe in mobs.duplicate():
+				if pos.distance_to(foe.p)<5 and abbey.clear(pos,foe.p):
+					damage(foe,62*power)
+		7: shield = 9
+		8:
+			m.p = pos+forward()*0.85
+			damage(m,39*power)
+
+func near(p):
+	return pos.distance_to(p)<1.55 and abbey.clear(pos,p)
+
+func interact():
+	for item in items:
+		if item.id=="shrine" and near(item.p):
+			item.id = "ruin"
+			item.node.texture = abbey.tex("ruin")
+			sigils += 1
+			hp = max_hp()
+			mana = max_mp()
+			abbey.gate.visible = sigils<3
+			tell("Shrine profaned   •   +10 vitality" if sigils<3 else "The northern gate has fallen!")
+			sound("doom")
+			return
+	if pos.distance_to(Vector2(21,4))<1.8 and abbey.secret.visible:
+		abbey.secret.visible = false
+		tell("Hidden reliquary discovered")
+	elif near(Vector2(15,11)):
+		tell("Corrupt all three shrines to break the seal")
+	else:
+		tell("Stand beside a golden shrine to corrupt it")
+
+func potion():
+	if potions>0 and hp<max_hp():
+		potions -= 1
+		hp = minf(max_hp(),hp+55)
+		sound("chime")
+
+func tick_enemies(dt):
+	var target = null
+	var closest = 6.0
+	for m in mobs:
+		var delta_p = pos-m.p
+		var dist = delta_p.length()
+		m.hit -= dt
+		m.curse -= dt
+		m.node.modulate = Color(2,0.35,0.35) if m.hit>0 else (Color("ca6aff") if m.curse>0 else m.base)
+		if dist>minf(7.0,abbey.camera.far/abbey.CELL-0.1) or not abbey.clear(m.p,pos):
+			continue
+		if dist<closest:
+			target = m
+			closest = dist
+		var step = dt*(0.5 if m.curse>0 else 1.0)
+		m.wait -= step
+		var reach = [0.85,5.0,3.6,4.0,1.0][m.kind]
+		if dist>reach:
+			m.p = abbey.slide(m.p,delta_p.normalized()*step*0.78)
+			m.wait = maxf(0.65,m.wait)
+		elif m.wait<=0:
+			m.wait = 2.25 if m.kind!=3 else 1.65
+			hp -= [8,6,8,17,12][m.kind]*(0.25 if shield>0 else 1.0)
+			flash = 0.26
+			sound("hurt")
+			if hp<=0:
+				mode("lost")
+				return
+		elif m.wait<0.45:
+			m.node.modulate = Color(2,1.45,0.65)
+		m.node.position = abbey.world(m.p,m.node.pixel_size*40+0.048*sin(clock*5+m.p.x))
+	if ally:
+		ally.wait -= dt
+		var dest = target.p if target else pos+forward().rotated(1.3)*0.85
+		ally.p = ally.p.move_toward(dest,dt*2.6)
+		if not abbey.clear(pos,ally.p):
+			ally.p = pos
+		ally.node.position = abbey.world(ally.p,0.88)
+		if target and ally.wait<=0 and ally.p.distance_to(dest)<0.7:
+			damage(target,18)
+			ally.wait = 1.2
+
+func step_game(dt):
+	clock += dt
+	timer -= dt
+	flash = maxf(0,flash-dt)
+	cooldown = maxf(0,cooldown-dt)
+	shield = maxf(0,shield-dt)
+	mana = minf(max_mp(),mana+dt*2.4)
+	yaw += (int(Input.is_key_pressed(KEY_LEFT))-int(Input.is_key_pressed(KEY_RIGHT)))*dt*2.15
+	var velocity = forward()*float(int(Input.is_key_pressed(KEY_W))-int(Input.is_key_pressed(KEY_S)))+forward().rotated(PI/2)*float(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)))
+	pos = abbey.slide(pos,velocity.normalized()*dt*1.92)
+	stride += velocity.length()*dt*8
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE):
+		attack(false)
+	elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_F):
+		attack(true)
+	for it in items.duplicate():
+		if it.id in ["elixir","relic"] and pos.distance_to(it.p)<0.65:
+			if it.id=="elixir":
+				potions += 1
+				tell("Blood tonic   •   [H] Drink")
+			elif ring:
+				souls += 5
+				tell("Five captive souls claimed")
+			else:
+				ring = true
+				tell("Ring of Ruin   •   [I] Equip in inventory")
+			it.node.queue_free()
+			items.erase(it)
+			sound("chime")
+	for s in sparks.duplicate():
+		s[1] -= dt
+		if s[1]<=0:
+			sparks.erase(s)
+	if state=="play":
+		tick_enemies(dt)
+	if not seen.has(abbey.cell(pos)):
+		seen[abbey.cell(pos)] = true
+
+func view():
+	abbey.camera.position = abbey.world(pos,1.54+0.045*sin(stride))
+	abbey.camera.rotation.y = yaw
+
+func begin_sample():
+	set_quality(bench.size())
+	bench_frames = 0
+	bench_start = Time.get_ticks_msec()
+	sparks.clear()
+	for i in [5,12,22][quality]:
+		sparks.append([Vector2.from_angle(TAU*i/22.0)*210,0.31])
+
+func benchmark():
+	var elapsed = Time.get_ticks_msec()-bench_start
+	var t = elapsed*0.001
+	yaw = 0.28*sin(t*2)
+	for i in 9:
+		var m = mobs[i]
+		m.node.position = abbey.world(m.p,1.1+0.08*sin(t*6+i))
+	for i in sparks.size():
+		sparks[i][1] = fmod(t+i*0.023,0.34)
+	if elapsed<1000:
+		return
+	bench_frames += 1
+	if elapsed>=5000:
+		bench.append(roundi(bench_frames*1000.0/(elapsed-1000)))
+		if bench.size()==3:
+			mode("results")
+		else:
+			begin_sample()
+
+func _process(dt):
+	if state=="bench":
+		benchmark()
+	if state=="play":
+		step_game(minf(dt,0.066))
+		if Engine.get_frames_per_second()<30 and quality>0:
+			slow += dt
+			if slow>4:
+				set_quality(quality-1)
+				tell("Resolution lowered for smoother play")
+		else:
+			slow = 0
+	abbey.animate(Time.get_ticks_msec()*0.001)
+	view()
+	queue_redraw()
+
+func start():
+	reset()
+	mode("play")
+	sound("doom")
+
+func choose(n):
+	if n<level():
+		spell = n
+		tell(SPELLS[job][n])
+	else:
+		tell("Unlocks at level %d" % (n+1))
+
+func _notification(what):
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		shutdown()
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and state=="play":
+		mode("pause")
+
+func _input(event):
+	if event is InputEventMouseMotion and state=="play":
+		yaw -= event.relative.x*0.003
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		var p = event.position
+		if state=="title":
+			for i in 3:
+				if card(i).has_point(p):
+					job = i
+					sound("chime")
+			if Rect2(446,569,388,62).has_point(p):
+				start()
+		elif state=="pause":
+			for i in 5:
+				if Rect2(405,251+i*55,470,48).has_point(p):
+					pause_action(i)
+		elif state in ["won","lost"] and Rect2(440,469,400,60).has_point(p):
+			mode("title")
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var key = event.keycode
+	if key==KEY_F11:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if key==KEY_F3:
+		fps = not fps
+	if state in ["bench","results"]:
+		if key==KEY_ESCAPE or key==KEY_ENTER:
+			set_quality(old_quality)
+			mode("title")
+		return
+	if state=="title":
+		if key==KEY_F8:
+			old_quality = quality
+			bench.clear()
+			mode("bench")
+			pos = Vector2(15,19)
+			for i in 9:
+				mobs[i].p = Vector2(12.6+(i%3)*2.4,14+floori(i/3.0)*1.5)
+			begin_sample()
+		if key in [KEY_LEFT,KEY_A,KEY_RIGHT,KEY_D]:
+			job = posmod(job+(1 if key in [KEY_RIGHT,KEY_D] else -1),3)
+		if key in [KEY_1,KEY_2,KEY_3]:
+			job = key-KEY_1
+		if key==KEY_ENTER:
+			start()
+		if key==KEY_ESCAPE:
+			shutdown()
+	elif state in ["won","lost"]:
+		if key in [KEY_ENTER,KEY_ESCAPE]:
+			mode("title")
+	else:
+		if key==KEY_ESCAPE:
+			mode("pause" if state=="play" else "play")
+		elif key in [KEY_M,KEY_I,KEY_B]:
+			var panel = {KEY_M:"map",KEY_I:"pack",KEY_B:"book"}[key]
+			mode("play" if state==panel else panel)
+		elif key==KEY_H and state in ["play","pack"]:
+			potion()
+		elif key==KEY_E and state=="play":
+			interact()
+		elif key==KEY_E and state=="pack" and ring:
+			equipped = not equipped
+		elif key in [KEY_1,KEY_2,KEY_3] and state in ["play","book"]:
+			choose(key-KEY_1)
+		elif state=="pause" and key in [KEY_Q,KEY_V,KEY_R]:
+			pause_action({KEY_Q:1,KEY_V:2,KEY_R:3}[key])
+
+func pause_action(i):
+	match i:
+		0: mode("play")
+		1: set_quality((quality+1)%3)
+		2:
+			muted = not muted
+			AudioServer.set_bus_mute(0,muted)
+		3: mode("title")
+		4: shutdown()
+
+func card(i):
+	return Rect2(187+306*i,206,294,329)
+
+
+func _exit_tree():
+	drone.stop()
+	for player in sounds:
+		player.stop()
