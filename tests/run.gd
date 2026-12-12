@@ -70,11 +70,65 @@ func check_attacks():
 	g.start()
 	check(g.bolts.is_empty(),"restart clears incoming attacks")
 
+func check_servant(preset):
+	g.job = 0
+	g.set_quality(preset)
+	g.start()
+	var first = g.mobs[0]
+	check(g.aim()==first,"first guard in range")
+	g.choose(1)
+	check(g.spell==1,"Bone Shard available immediately")
+	g.choose(0)
+	g.attack(true)
+	check(g.spell==1,"switch to Bone Shard after summoning")
+	for i in 16:
+		g.step_game(0.05)
+	g.attack(true)
+	check(first.hp==26,"level one Bone Shard damage")
+	for i in 15:
+		g.step_game(0.05)
+	g.mana = 0
+	var previous_hp = first.hp
+	g.attack(false)
+	check(first.hp==previous_hp-12,"free basic attack while summoned")
+
+	g.start()
+	first = g.mobs[0]
+	g.attack(true)
+	for i in 130:
+		g.yaw += 0.19
+		g.step_game(0.05)
+	check(first.hp<=0 and g.xp==1,"servant kills first guard while player turns")
+	var resting = g.ally.p
+	for i in 36:
+		g.yaw += 0.22
+		g.step_game(0.05)
+	check(g.ally.p.distance_to(resting)<0.01,"turning does not move idle servant")
+
+	# Route around the pillar at (12, 20) with a clear view from the player.
+	g.start()
+	g.pos = Vector2(13,21)
+	g.attack(true)
+	first = g.mobs[0]
+	first.p = Vector2(13,20)
+	g.mobs[2].p = Vector2(11,16)
+	g.ally.p = Vector2(11,20)
+	for i in 50:
+		g.tick_servant(0.05)
+		check(g.abbey.open(g.abbey.cell(g.ally.p)),"servant stays on walkable tiles")
+	check(first.hp<first.life,"servant routes around pillar and strikes")
+	g.damage(first,100)
+	g.tick_servant(0.05)
+	check(g.ally.target!=null and g.ally.target!=first,"reacquire after kill")
+
 func run():
 	g = load("res://Main.tscn").instantiate()
 	root.add_child(g)
 	g.set_process(false)
+	check(g.quality==2 and g.abbey.viewport.size==Vector2i(640,360),"High graphics at startup")
 	check_attacks()
+	for preset in 3:
+		check_servant(preset)
 	for job in 3:
 		g.job = job
 		g.start()

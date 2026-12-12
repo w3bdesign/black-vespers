@@ -197,3 +197,26 @@ func animate(time):
 		if pair[1].visible:
 			pair[1].modulate.a = 0.82+wave*0.18
 		torch.scale.y = 1+wave*0.07
+
+# Walk through open tile centers when a corner blocks a servant's direct route.
+func servant_route(start,goal):
+	var first = cell(start)
+	var last = cell(goal)
+	var queue = [first]
+	var parent = {first:first}
+	var cursor = 0
+	while cursor<queue.size() and not parent.has(last):
+		var tile = queue[cursor]
+		cursor += 1
+		for direction in DIRS:
+			var neighbor = tile+direction
+			if not parent.has(neighbor) and open(neighbor):
+				parent[neighbor] = tile
+				queue.append(neighbor)
+	var path = []
+	if parent.has(last):
+		while last!=first:
+			path.push_front(Vector2(last))
+			last = parent[last]
+		path.push_front(Vector2(first))
+	return path

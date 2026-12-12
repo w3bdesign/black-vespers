@@ -39,14 +39,14 @@ var shield = 0.0
 var flash = 0.0
 var notice = ""
 var timer = 0.0
-var quality = 1
+var quality = 2
 var slow = 0.0
 var fps = false
 var muted = false
 var bench = []
 var bench_start = 0
 var bench_frames = 0
-var old_quality = 1
+var old_quality = quality
 var closing = false
 var drone = AudioStreamPlayer.new()
 var sounds = []
@@ -70,7 +70,7 @@ func _ready():
 	Engine.max_fps = 60
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	abbey.setup(self)
-	set_quality(0)
+	set_quality(quality)
 	for i in 6:
 		var player = AudioStreamPlayer.new()
 		player.volume_db = -6
@@ -93,7 +93,7 @@ func sound(id):
 func set_quality(n):
 	quality = n
 	abbey.viewport.size = SIZES[n]
-	abbey.camera.far = [15,25,40][n]
+	abbey.camera.far = [16.5,25,40][n]
 	abbey.set_detail(n)
 	# Bound the cost of compositing in fullscreen, including high-DPI displays.
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -103,6 +103,9 @@ func set_quality(n):
 
 func level():
 	return mini(3,1+floori(xp/4.0))
+
+func spell_available(slot):
+	return slot<level() or (job==0 and slot==1)
 
 func max_hp():
 	return [100,85,145][job]+10*(level()-1)+sigils*10
@@ -213,7 +216,10 @@ func damage(m,amount):
 	if level()>before:
 		hp = max_hp()
 		mana = max_mp()
-		tell("Level %d   •   %s unlocked   [%d]" % [level(),SPELLS[job][level()-1],level()])
+		if job==0 and level()==2:
+			tell("Level 2   •   Stronger spells and increased vitality")
+		else:
+			tell("Level %d   •   %s unlocked   [%d]" % [level(),SPELLS[job][level()-1],level()])
 		sound("chime")
 	if m.kind==3:
 		mode("won")
@@ -252,9 +258,11 @@ func attack(magic):
 				ally.node.queue_free()
 			var body = graves.pop_back()
 			body.node.queue_free()
-			var spawn_point = abbey.slide(pos,forward()*0.6)
-			ally = {"p":spawn_point,"node":combat_sprite(5,spawn_point,1.36),"wait":0.32}
-			tell("Servant bound   •   Corrupt the three shrines")
+			var spawn_point = abbey.slide(pos,forward().rotated(0.8)*0.42)
+			ally = {"p":spawn_point,"node":combat_sprite(5,spawn_point,1.36),"wait":0.32,
+				"target":null,"scan":0.0,"route":[]}
+			spell = 1
+			tell("Bone Shard ready   •   [F] Cast    [Space] Free attack")
 		4:
 			m.curse = 9
 			damage(m,12*power)
@@ -388,35 +396,84 @@ func tick_enemies(dt):
 	move_bolts(dt)
 	if state!="play":
 		return
-	var target = null
-	var closest = 6.0
 	for m in mobs:
 		var dist = pos.distance_to(m.p)
 		m.hit -= dt
 		m.curse -= dt
 		m.node.modulate = Color(2,0.35,0.35) if m.hit>0 else (Color("ca6aff") if m.curse>0 else m.base)
 		var visible_now = dist<=minf(7.0,abbey.camera.far/abbey.CELL-0.1) and abbey.clear(m.p,pos)
-		if visible_now and dist<closest:
-			target = m
-			closest = dist
 		enemy_action(m,dt*(0.5 if m.curse>0 else 1.0),visible_now,dist)
 		if state!="play":
 			return
 	if ally:
-		ally.wait -= dt
-		var dest = target.p if target else pos+forward().rotated(1.3)*0.85
-		ally.p = ally.p.move_toward(dest,dt*2.6)
-		if not abbey.clear(pos,ally.p):
-			ally.p = pos
-		ally.node.position = abbey.world(ally.p,0.88)
-		ally.node.frame = 1+int(clock*6)%2 if ally.p.distance_to(dest)>0.1 else 0
-		if ally.wait>0.93:
-			ally.node.frame = 5
-		elif target and ally.wait<0.35:
-			ally.node.frame = 4
-		if target and ally.wait<=0 and ally.p.distance_to(dest)<0.7:
+		tick_servant(dt)
+
+func servant_target():
+	# Keep a living target through turns and brief breaks in line of sight.
+	if ally.target in mobs and pos.distance_to(ally.target.p)<=8.0:
+		return ally.target
+	var best = null
+	var nearest = INF
+	for enemy in mobs:
+		var distance = ally.p.distance_squared_to(enemy.p)
+		if distance>=nearest or pos.distance_to(enemy.p)>6.5:
+			continue
+		if abbey.clear(pos,enemy.p) or abbey.clear(ally.p,enemy.p):
+			best = enemy
+			nearest = distance
+	return best
+
+func tick_servant(dt):
+	ally.wait -= dt
+	ally.scan -= dt
+	if ally.scan<=0 or (ally.target and ally.target.hp<=0):
+		var next = servant_target()
+		if next!=ally.target:
+			ally.target = next
+			ally.route.clear()
+			ally.wait = maxf(0.3,ally.wait)
+		ally.scan = 0.2
+
+	var target = ally.target
+	var dest = target.p if target else pos
+	var distance = ally.p.distance_to(dest)
+	var visible_dest = abbey.clear(ally.p,dest)
+	var reach = 0.64 if target else 1.25
+	var frame = 0
+	if not visible_dest or distance>reach:
+		var goal = abbey.cell(dest)
+		if not ally.route.is_empty() and ally.route.back()!=Vector2(goal):
+			ally.route.clear()
+		if not visible_dest and ally.route.is_empty():
+			ally.route = abbey.servant_route(ally.p,dest)
+		while not ally.route.is_empty() and ally.p.distance_to(ally.route.front())<0.06:
+			ally.route.pop_front()
+		var waypoint = dest if ally.route.is_empty() else ally.route.front()
+		var next = ally.p.move_toward(waypoint,dt*2.9)
+		var moved = abbey.slide(ally.p,next-ally.p)
+		if moved.is_equal_approx(ally.p):
+			ally.route = abbey.servant_route(ally.p,dest)
+		ally.p = moved
+		frame = 1+int(clock*6)%2
+		# Closing a small gap must not restart the attack timer.
+		if distance>1.0:
+			ally.wait = maxf(0.22,ally.wait)
+	elif target:
+		if ally.wait<=0:
 			damage(target,18)
 			ally.wait = 1.2
+		if ally.wait>0.93:
+			frame = 5
+		elif ally.wait<0.35:
+			frame = 4
+	if visible_dest and distance<=reach:
+		ally.route.clear()
+	ally.node.position = abbey.world(ally.p,0.88)
+	ally.node.frame = frame
+	# Keep the enemy readable when the servant crosses the player's aim.
+	var offset = ally.p-pos
+	var in_front = offset.dot(forward())>0 and absf(offset.cross(forward()))<0.32
+	ally.node.modulate.a = 0.4 if in_front and target else 1.0
 
 func step_game(dt):
 	clock += dt
@@ -510,7 +567,7 @@ func start():
 	sound("doom")
 
 func choose(n):
-	if n<level():
+	if spell_available(n):
 		spell = n
 		tell(SPELLS[job][n])
 	else:

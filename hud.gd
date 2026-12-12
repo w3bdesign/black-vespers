@@ -111,7 +111,7 @@ func hud():
 		if it.id=="shrine" and near(it.p):
 			text("[E]  Corrupt shrine",640,509,25,CREAM,true)
 	if shield>0 or ally:
-		text("Soul Shield  %ds"%ceili(shield) if shield>0 else "Servant bound",129,90,17,col)
+		text("Soul Shield  %ds"%ceili(shield) if shield>0 else ("Servant attacking" if ally.target else "Servant bound"),129,90,17,col)
 	if pos.distance_to(Vector2(15,11))<1.6 and sigils<3:
 		text("Sealed   •   Corrupt all three shrines",640,484,18)
 	draw_texture_rect_region(cache.get_texture(),Rect2(0,572,1280,148),Rect2(Vector2(0,68)*scale,Vector2(1280,148)*scale))
@@ -170,8 +170,8 @@ func draw_panels():
 		var x = 518+i*181
 		frame(Rect2(x-84,600,168,92),col if spell==i else EDGE)
 		text("[%d]"%(i+1),x,626,15,GOLD)
-		text(SPELLS[job][i],x,652,17,CREAM if level()>i else DIM,true)
-		text("%d MP"%COSTS[job][i] if level()>i else "Level %d"%(i+1),x,677,15,col if level()>i else DIM)
+		text(SPELLS[job][i],x,652,17,CREAM if spell_available(i) else DIM,true)
+		text("%d MP"%COSTS[job][i] if spell_available(i) else "Level %d"%(i+1),x,677,15,col if spell_available(i) else DIM)
 	text("H   Tonic × %d"%potions,1120,621,18,GOLD)
 	text("LMB   Attack     RMB   Cast",1120,654,16)
 	text("WASD   Move     Esc   Pause",1120,681,16,DIM)
@@ -217,7 +217,7 @@ func overlay():
 		for i in 3:
 			text("[%d]  %s     /     %d MP"%[i+1,SPELLS[job][i],COSTS[job][i]],640,211+i*145,23,GOLD,true)
 			text(NOTES[job][i],640,247+i*145,19)
-			text("Selected" if spell==i else ("Available" if level()>i else "Unlock at level %d"%(i+1)),640,280+i*145,16,ACCENT[job])
+			text("Selected" if spell==i else ("Available" if spell_available(i) else "Unlock at level %d"%(i+1)),640,280+i*145,16,ACCENT[job])
 		text("Gain a level after four kills. Mana regenerates over time.",640,610,17,DIM)
 	else:
 		text("Profane three shrines and overthrow the High Inquisitor.",640,188,19)

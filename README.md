@@ -16,13 +16,15 @@ Choose a class with **1–3** or the arrow keys and press **Enter**. You can als
 
 ![Class selection with portraits of the Necromancer, Warlock, and Death Knight](docs/screenshots/classes.png)
 
-| Class | Starting spell | Level 2 | Level 3 |
+| Class | Starting spells | Level 2 | Level 3 |
 | --- | --- | --- | --- |
-| Necromancer | Raise Dead | Bone Shard | Drain Life |
+| Necromancer | Raise Dead and Bone Shard | Increased spell damage | Drain Life |
 | Warlock | Hellfire | Curse | Inferno |
 | Death Knight | Dark Strike | Soul Shield | Death Grip |
 
-**Playing a Necromancer?** Press **F** or right-click as soon as you enter the crypt. A fallen guard lies ahead, ready to serve you. Raise Dead costs 26 mana and consumes one body. Casting it again replaces your servant.
+**Playing a Necromancer?** Press **F** or right-click as soon as you enter the crypt. A fallen guard lies ahead, ready to serve you. Raise Dead costs 26 mana and consumes one body. Casting it again replaces your servant. Your skeleton seeks out nearby enemies and follows you when combat ends.
+
+**Attack alongside your skeleton.** After summoning, Bone Shard is selected automatically. Aim at an enemy and press **F** or right-click to cast. Switch between Raise Dead (**1**) and Bone Shard (**2**) from the start. **Left click** or **Space** always gives you a free basic attack, even at zero mana.
 
 ![A newly raised green servant advances toward the first sentinel in the Forgotten Crypts](docs/screenshots/servant.png)
 
@@ -53,13 +55,13 @@ Choose a class with **1–3** or the arrow keys and press **Enter**. You can als
 | T in pause | Toggle vertical sync if you see tearing (off by default) |
 | F3 / F11 | Toggle FPS / fullscreen |
 
-Aim at the center of an enemy. Hold attack to repeat. Death Knights need to get close. Mana replenishes over time. Every four kills unlocks a spell until level 3.
+Aim at the center of an enemy. Hold attack to repeat. Death Knights need to get close. Mana replenishes over time. Level up at four and eight kills to increase your damage, health and mana.
 
 ## Intel HD 520 performance check
 
 Press F8 at the title for a 15-second rendering benchmark. Each preset warms up for one second and samples four seconds with nine moving enemies, torches and spell particles. The target is at least 30 FPS on Low on an i7-6500U, HD 520 and 16 GB RAM. The benchmark measures average rendering speed. Use F3 in combat to check real gameplay.
 
-The game starts at Low for integrated graphics. Low renders at 320 × 180, Medium at 480 × 270 and High at 640 × 360. The interface renders at 960 × 540 on Low and 1280 × 720 otherwise, even in fullscreen. Low keeps the torch flames and omits their translucent halos. Four seconds below 30 FPS reduces the preset one step during play.
+The game starts on High. To change presets, press Esc during play and then Q. Low renders at 320 × 180, Medium at 480 × 270 and High at 640 × 360. The interface renders at 960 × 540 on Low and 1280 × 720 otherwise, even in fullscreen. Low keeps the torch flames and omits their translucent halos. Four seconds below 30 FPS reduces the preset one step during play.
 
 ## Source and verification
 
