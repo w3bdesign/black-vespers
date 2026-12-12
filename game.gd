@@ -1,11 +1,11 @@
 extends Node2D
 
 const JOBS = ["Necromancer","Warlock","Death Knight"]
-const SPELLS = [["Bone Shard","Drain Life","Raise Dead"],["Hellfire","Curse","Inferno"],["Dark Strike","Soul Shield","Death Grip"]]
-const NOTES = [["Pierce a foe with a shard of bone.","Steal health from your target.","Bind a fallen guard as your servant."],
+const SPELLS = [["Raise Dead","Bone Shard","Drain Life"],["Hellfire","Curse","Inferno"],["Dark Strike","Soul Shield","Death Grip"]]
+const NOTES = [["Bind a fallen guard as your servant.","Pierce a foe with a shard of bone.","Steal health from your target."],
 	["Burn a single target.","Weaken and slow a foe for 9 seconds.","Scorch every visible foe within 5 tiles."],
 	["Crush a foe at close range.","Absorb 75% of damage for 9 seconds.","Drag a distant foe to your feet."]]
-const COSTS = [7,14,26]
+const COSTS = [[26,7,14],[7,14,26],[7,14,26]]
 const ENEMIES = ["Sentinel","Longbow","Cleric","High Inquisitor","Paladin"]
 const PRESETS = ["Low","Medium","High"]
 const SIZES = [Vector2i(320,180),Vector2i(480,270),Vector2i(640,360)]
@@ -24,12 +24,14 @@ var potions = 2
 var sigils = 0
 var ring = false
 var equipped = false
+var bolts = []
 var mobs = []
 var items = []
 var graves = []
 var ally
 var seen = {}
 var sparks = []
+var swing = 0.0
 var clock = 0.0
 var stride = 0.0
 var cooldown = 0.0
@@ -68,7 +70,7 @@ func _ready():
 	Engine.max_fps = 60
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	abbey.setup(self)
-	set_quality(1)
+	set_quality(0)
 	for i in 6:
 		var player = AudioStreamPlayer.new()
 		player.volume_db = -6
@@ -92,6 +94,11 @@ func set_quality(n):
 	quality = n
 	abbey.viewport.size = SIZES[n]
 	abbey.camera.far = [15,25,40][n]
+	abbey.set_detail(n)
+	# Bound the cost of compositing in fullscreen, including high-DPI displays.
+	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	get_window().content_scale_size = Vector2i(960,540) if n==0 else Vector2i(1280,720)
+	scale = Vector2.ONE*(0.75 if n==0 else 1.0)
 	slow = 0.0
 
 func level():
@@ -110,7 +117,7 @@ func mode(next):
 		reset()
 
 func reset():
-	for group in [mobs,items,graves]:
+	for group in [mobs,items,graves,bolts]:
 		for obj in group:
 			obj.node.queue_free()
 		group.clear()
@@ -119,6 +126,7 @@ func reset():
 	ally = null
 	seen.clear()
 	sparks.clear()
+	swing = 0
 	pos = Vector2(15,30)
 	yaw = 0
 	clock = 0
@@ -143,7 +151,7 @@ func reset():
 		var kind = entry[2]
 		var life = [54,43,55,380,98][kind]
 		var size = [1.65,1.55,1.65,2.55,1.94][kind]
-		var node = abbey.sprite(str(3+mini(kind,3)),p,size*0.625,size)
+		var node = combat_sprite(kind,p,size)
 		if kind==4:
 			node.modulate = Color("b2cbff")
 		mobs.append(dict_enemy(kind,p,node,life))
@@ -153,10 +161,16 @@ func reset():
 		spawn("elixir",p,1.2)
 	spawn("relic",Vector2(27,27),1.5)
 	spawn("relic",Vector2(23,4),1.5)
-	tell("Corrupt the three golden shrines.   [M] Map")
+	if job==0:
+		var body = combat_sprite(0,Vector2(14.6,28.35),1.65)
+		leave_body(body)
+		tell("[F] Raise the fallen guard    •    [M] Find the three shrines")
+	else:
+		tell("Corrupt the three golden shrines.   [M] Map")
 
 func dict_enemy(kind,p,node,life):
-	return {"kind":kind,"p":p,"node":node,"hp":life,"life":life,"wait":1.35,"curse":0.0,"hit":0.0,"base":node.modulate}
+	return {"kind":kind,"p":p,"node":node,"hp":life,"life":life,"wait":0.48,"phase":"ready","locked":p,"last_seen":p,"memory":0.0,
+		"curse":0.0,"hit":0.0,"base":node.modulate}
 
 func spawn(id,p,size):
 	items.append({"id":id,"p":p,"node":abbey.sprite(id,p,size/2,size)})
@@ -178,16 +192,20 @@ func aim():
 			best = m
 	return best
 
+func leave_body(node):
+	node.frame = 0
+	node.scale.y = 0.13
+	node.position.y = 0.12
+	node.modulate = Color("865262")
+	graves.append({"node":node})
+
 func damage(m,amount):
 	m.hp -= amount*(1.7 if m.curse>0 else 1.0)
 	m.hit = 0.18
 	if m.hp>0:
 		return
 	mobs.erase(m)
-	graves.append(m)
-	m.node.scale.y = 0.13
-	m.node.position.y = 0.12
-	m.node.modulate = Color("865262")
+	leave_body(m.node)
 	var before = level()
 	xp += 1
 	souls += 1
@@ -206,34 +224,37 @@ func attack(magic):
 		return
 	var m = aim()
 	var id = job*3+spell if magic else -1
-	if magic and mana<COSTS[spell]:
+	if magic and mana<COSTS[job][spell]:
 		tell("Not enough mana")
 		return
-	if id==2 and graves.is_empty():
+	if id==0 and graves.is_empty():
 		tell("Slay a foe to raise a servant")
 		return
-	if id not in [2,5,7] and (not m or ((id==6 or (id==-1 and job==2)) and m.p.distance_to(pos)>1.65)):
+	if id not in [0,5,7] and (not m or ((id==6 or (id==-1 and job==2)) and m.p.distance_to(pos)>1.65)):
 		tell("Aim at a closer foe")
 		return
 	if magic:
-		mana -= COSTS[spell]
+		mana -= COSTS[job][spell]
 	cooldown = 0.48 if not magic else 0.72
+	swing = 0.26 if job==2 and id in [-1,6] else 0.0
 	sound("cast")
 	for i in [5,12,22][quality]:
 		sparks.append([Vector2(randf_range(-240,240),randf_range(-180,120)),0.34])
 	var power = 1.0+0.15*(level()-1)+(0.28 if equipped else 0.0)
 	match id:
 		-1: damage(m,(24 if job==2 else 12)*power)
-		0,3,6: damage(m,[28,0,0,33,0,0,57][id]*power)
-		1:
+		1,3,6: damage(m,[28,33,57][job]*power)
+		2:
 			hp = minf(max_hp(),hp+18)
 			damage(m,24*power)
-		2:
+		0:
 			if ally:
 				ally.node.queue_free()
 			var body = graves.pop_back()
 			body.node.queue_free()
-			ally = {"p":pos,"node":abbey.sprite("7",pos,0.85,1.36),"wait":0.0}
+			var spawn_point = abbey.slide(pos,forward()*0.6)
+			ally = {"p":spawn_point,"node":combat_sprite(5,spawn_point,1.36),"wait":0.32}
+			tell("Servant bound   •   Corrupt the three shrines")
 		4:
 			m.curse = 9
 			damage(m,12*power)
@@ -275,37 +296,112 @@ func potion():
 		hp = minf(max_hp(),hp+55)
 		sound("chime")
 
+func combat_sprite(kind,p,size):
+	var node = abbey.sprite("combat%d"%kind,p,size*0.625,size)
+	node.pixel_size = size/64.0
+	node.hframes = 7
+	node.offset.y = -8
+	return node
+
+func hurt(amount):
+	hp -= amount*(0.25 if shield>0 else 1.0)
+	flash = 0.26
+	sound("hurt")
+	if hp<=0:
+		mode("lost")
+
+func fire(m):
+	var direction = m.locked-m.p
+	# The boss fans out three bolts. All follow the original aim, so strafing works.
+	for angle in ([-0.29,0.0,0.29] if m.kind==3 else [0.0]):
+		var node = abbey.sprite("bolt%d"%m.kind,m.p,1.46,0.48)
+		bolts.append({"node":node,"p":m.p,"v":direction.normalized().rotated(angle)*3.5,
+			"life":2.3,"damage": [0,6,8,17,0][m.kind]})
+
+func move_bolts(dt):
+	for shot in bolts.duplicate():
+		var next = shot.p+shot.v*dt
+		shot.life -= dt
+		var blocked = not abbey.clear(shot.p,next)
+		var hit = not blocked and Geometry2D.get_closest_point_to_segment(pos,shot.p,next).distance_to(pos)<0.21
+		if blocked or hit or shot.life<=0:
+			shot.node.queue_free()
+			bolts.erase(shot)
+			if hit:
+				hurt(shot.damage)
+				if state=="lost":
+					return
+		else:
+			shot.p = next
+			shot.node.position = abbey.world(next,1.46)
+
+func pursue(m,dest,step):
+	var motion = m.p.direction_to(dest)
+	for other in mobs:
+		if other==m:
+			continue
+		var away = m.p-other.p
+		if away.length_squared()<0.45:
+			motion += away.normalized()*(0.68-away.length())*1.7
+	m.p = abbey.slide(m.p,motion.limit_length()*step*0.92)
+	m.node.frame = 1+int(clock*6)%2
+
+func enemy_action(m,step,visible,dist):
+	var reach = [0.94,5.0,3.6,4.0,1.08][m.kind]
+	m.wait = maxf(0,m.wait-step)
+	if visible:
+		m.last_seen = pos
+		m.memory = 2.0
+	else:
+		m.memory -= step
+	if m.phase=="windup":
+		m.node.frame = 3 if m.wait>0.32 else 4
+		if m.wait<=0:
+			m.phase = "recover"
+			m.wait = 0.54
+			m.node.frame = 5
+			if m.kind in [1,2,3]:
+				fire(m)
+			elif visible and dist<=reach+0.16 and m.locked.distance_to(pos)<0.62:
+				hurt(12 if m.kind==4 else 8)
+	elif m.phase=="recover":
+		m.node.frame = 5 if m.wait>0.33 else 6
+		if m.wait<=0:
+			m.phase = "ready"
+			m.wait = 0.42 if m.kind==3 else 1.0
+	elif visible and dist<=reach:
+		m.node.frame = 0
+		if m.wait<=0:
+			m.phase = "windup"
+			m.locked = pos
+			m.wait = 0.64
+			m.node.frame = 3
+	elif m.memory>0 and m.p.distance_to(m.last_seen)>0.12:
+		pursue(m,m.last_seen,step)
+	else:
+		m.node.frame = 0
+	var lunge = 0.18 if m.node.frame==5 else 0.0
+	var offset = m.p.direction_to(m.locked)*minf(lunge,dist*0.32)
+	m.node.position = abbey.world(m.p+offset,m.node.pixel_size*40)
+
 func tick_enemies(dt):
+	move_bolts(dt)
+	if state!="play":
+		return
 	var target = null
 	var closest = 6.0
 	for m in mobs:
-		var delta_p = pos-m.p
-		var dist = delta_p.length()
+		var dist = pos.distance_to(m.p)
 		m.hit -= dt
 		m.curse -= dt
 		m.node.modulate = Color(2,0.35,0.35) if m.hit>0 else (Color("ca6aff") if m.curse>0 else m.base)
-		if dist>minf(7.0,abbey.camera.far/abbey.CELL-0.1) or not abbey.clear(m.p,pos):
-			continue
-		if dist<closest:
+		var visible_now = dist<=minf(7.0,abbey.camera.far/abbey.CELL-0.1) and abbey.clear(m.p,pos)
+		if visible_now and dist<closest:
 			target = m
 			closest = dist
-		var step = dt*(0.5 if m.curse>0 else 1.0)
-		m.wait -= step
-		var reach = [0.85,5.0,3.6,4.0,1.0][m.kind]
-		if dist>reach:
-			m.p = abbey.slide(m.p,delta_p.normalized()*step*0.78)
-			m.wait = maxf(0.65,m.wait)
-		elif m.wait<=0:
-			m.wait = 2.25 if m.kind!=3 else 1.65
-			hp -= [8,6,8,17,12][m.kind]*(0.25 if shield>0 else 1.0)
-			flash = 0.26
-			sound("hurt")
-			if hp<=0:
-				mode("lost")
-				return
-		elif m.wait<0.45:
-			m.node.modulate = Color(2,1.45,0.65)
-		m.node.position = abbey.world(m.p,m.node.pixel_size*40+0.048*sin(clock*5+m.p.x))
+		enemy_action(m,dt*(0.5 if m.curse>0 else 1.0),visible_now,dist)
+		if state!="play":
+			return
 	if ally:
 		ally.wait -= dt
 		var dest = target.p if target else pos+forward().rotated(1.3)*0.85
@@ -313,12 +409,18 @@ func tick_enemies(dt):
 		if not abbey.clear(pos,ally.p):
 			ally.p = pos
 		ally.node.position = abbey.world(ally.p,0.88)
+		ally.node.frame = 1+int(clock*6)%2 if ally.p.distance_to(dest)>0.1 else 0
+		if ally.wait>0.93:
+			ally.node.frame = 5
+		elif target and ally.wait<0.35:
+			ally.node.frame = 4
 		if target and ally.wait<=0 and ally.p.distance_to(dest)<0.7:
 			damage(target,18)
 			ally.wait = 1.2
 
 func step_game(dt):
 	clock += dt
+	swing = maxf(0,swing-dt)
 	timer -= dt
 	flash = maxf(0,flash-dt)
 	cooldown = maxf(0,cooldown-dt)
@@ -422,9 +524,9 @@ func _notification(what):
 
 func _input(event):
 	if event is InputEventMouseMotion and state=="play":
-		yaw -= event.relative.x*0.003
+		yaw -= event.relative.x*0.003/scale.x
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
-		var p = event.position
+		var p = to_local(event.position)
 		if state=="title":
 			for i in 3:
 				if card(i).has_point(p):
@@ -484,6 +586,9 @@ func _input(event):
 			equipped = not equipped
 		elif key in [KEY_1,KEY_2,KEY_3] and state in ["play","book"]:
 			choose(key-KEY_1)
+		elif state=="pause" and key==KEY_T:
+			var sync = DisplayServer.window_get_vsync_mode()
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if sync==DisplayServer.VSYNC_DISABLED else DisplayServer.VSYNC_DISABLED)
 		elif state=="pause" and key in [KEY_Q,KEY_V,KEY_R]:
 			pause_action({KEY_Q:1,KEY_V:2,KEY_R:3}[key])
 

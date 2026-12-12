@@ -13,19 +13,19 @@ func text(s,x,y,size=18,color=CREAM,fancy=false):
 	var f = TITLE if fancy else ThemeDB.fallback_font
 	var w = f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
 	var p = Vector2(round(x-w/2),y)
-	draw_string(f,p+Vector2(1,2),s,0,-1,size,Color.BLACK)
-	draw_string(f,p,s,0,-1,size,color)
+	painter.draw_string(f,p+Vector2(1,2),s,0,-1,size,Color.BLACK)
+	painter.draw_string(f,p,s,0,-1,size,color)
 
 func box(x,y,w,h,c):
-	draw_rect(Rect2(x,y,w,h),c)
+	painter.draw_rect(Rect2(x,y,w,h),c)
 
 func gem(x,y,r,c):
-	draw_colored_polygon(PackedVector2Array([Vector2(x-r,y),Vector2(x,y-r),Vector2(x+r,y),Vector2(x,y+r)]),c)
+	painter.draw_colored_polygon(PackedVector2Array([Vector2(x-r,y),Vector2(x,y-r),Vector2(x+r,y),Vector2(x,y+r)]),c)
 
 func frame(rect,c=EDGE,fill=DARK):
-	draw_rect(rect,fill)
-	draw_rect(rect,c,false,2)
-	draw_rect(rect.grow(-5),Color(c,0.38),false)
+	painter.draw_rect(rect,fill)
+	painter.draw_rect(rect,c,false,2)
+	painter.draw_rect(rect.grow(-5),Color(c,0.38),false)
 	for p in [rect.position,rect.end,Vector2(rect.position.x,rect.end.y),Vector2(rect.end.x,rect.position.y)]:
 		gem(p.x,p.y,5,c)
 
@@ -41,7 +41,7 @@ func button(rect,label):
 	text(label,rect.get_center().x,rect.get_center().y+8,22,CREAM,true)
 
 func portrait(i,x,y,w):
-	draw_texture_rect_region(abbey.tex(str(i)),Rect2(x-w/2,y,w,w*0.75),Rect2(0,0,64,48))
+	painter.draw_texture_rect_region(abbey.tex(str(i)),Rect2(x-w/2,y,w,w*0.75),Rect2(0,0,64,48))
 
 func title_screen():
 	box(0,0,1280,720,Color("100916ab"))
@@ -65,7 +65,7 @@ func title_screen():
 		gem(x,380,5,col)
 		text(JOBS[i],x,421,26,CREAM,true)
 		text(["Bind the dead","Burn the faithful","Break their ranks"][i],x,451,17,col)
-		text(["Bone Shard   /   Drain Life","Hellfire   /   Curse","Dark Strike   /   Soul Shield"][i],x,484,16,DIM)
+		text(SPELLS[i][0]+"   /   "+SPELLS[i][1],x,484,16,DIM)
 		text(SPELLS[i][2],x,506,16,DIM)
 		if selected:
 			gem(x,535,11,GOLD)
@@ -76,28 +76,28 @@ func title_screen():
 func bar(x,y,w,h,value,total,c):
 	box(x,y,w,h,Color("302332"))
 	box(x,y,w*clampf(float(value)/total,0,1),h,c)
-	draw_rect(Rect2(x,y,w,h),EDGE,false)
+	painter.draw_rect(Rect2(x,y,w,h),EDGE,false)
 
 func hud():
 	var col = ACCENT[job]
-	var area = "Cathedral" if pos.y<10 else ("Sanctum" if pos.y<23 else "Forgotten Crypts")
-	frame(Rect2(445,10,390,50))
-	text(area,640,43,23,GOLD,true)
-	frame(Rect2(16,12,238,44))
-	text("Shrines   %d / 3" % sigils if sigils<3 else "Slay the Inquisitor",135,41,18,CREAM,true)
-	frame(Rect2(1026,12,238,44))
-	text("M  Map    I  Pack    B  Spells",1145,40,16,DIM)
+	draw_texture_rect_region(cache.get_texture(),Rect2(0,0,1280,68),Rect2(Vector2.ZERO,Vector2(1280,68)*scale))
 	var target = aim()
 	if target:
 		text(ENEMIES[target.kind],640,99,19)
 		bar(550,110,180,7,target.hp,target.life,RED)
 	for shift in [Vector2.UP,Vector2.LEFT,Vector2.RIGHT,Vector2.DOWN]:
 		draw_line(Vector2(640,360)+shift*5,Vector2(640,360)+shift*10,CREAM,2)
+	if swing>0:
+		var progress = 1.0-swing/0.26
+		var a = -1.9+progress*2.0
+		draw_arc(Vector2(600,487),197,a-0.92,a,16,col,10)
+		draw_arc(Vector2(600,487),194,a-0.85,a,16,CREAM,4)
 	var hand = Vector2(862-155*cooldown,407-87*cooldown+7*sin(stride))
+	hand.x -= 420*sin(PI*swing/0.26)
 	draw_texture_rect(abbey.tex("hand"),Rect2(hand,Vector2(205,205)),false)
 	var orb = hand+Vector2(74,29+5*sin(clock*2.5))
-	for i in 6:
-		draw_circle(orb,18+i*6,Color(col,0.065))
+	for i in (2 if quality==0 else 6):
+		draw_circle(orb,18+i*(18 if quality==0 else 6),Color(col,0.14 if quality==0 else 0.065))
 	gem(orb.x,orb.y,17,col)
 	gem(orb.x,orb.y,9,CREAM)
 	gem(hand.x+126,hand.y+128,12,col)
@@ -114,25 +114,68 @@ func hud():
 		text("Soul Shield  %ds"%ceili(shield) if shield>0 else "Servant bound",129,90,17,col)
 	if pos.distance_to(Vector2(15,11))<1.6 and sigils<3:
 		text("Sealed   •   Corrupt all three shrines",640,484,18)
-	frame(Rect2(7,580,1266,133))
-	portrait(job,88,588,152)
-	text(JOBS[job]+"   •   Lv. "+str(level()),290,613,19,col,true)
+	draw_texture_rect_region(cache.get_texture(),Rect2(0,572,1280,148),Rect2(Vector2(0,68)*scale,Vector2(1280,148)*scale))
 	bar(175,628,230,22,hp,max_hp(),Color("a22a40"))
 	bar(175,659,230,22,mana,max_mp(),Color("34498c"))
 	text("%d / %d HP"%[ceili(hp),max_hp()],290,645,15)
 	text("%d / %d MP"%[int(mana),max_mp()],290,676,15)
+	bar(441+181*spell,685,154,3,0.72-cooldown,0.72,col)
+
+func area_name():
+	return "Cathedral" if pos.y<10 else ("Sanctum" if pos.y<23 else "Forgotten Crypts")
+
+# Pack both HUD strips into one small texture, leaving animated bars separate.
+var cache = SubViewport.new()
+var panel = Node2D.new()
+var painter: Node2D
+var cached_state = []
+
+func _ready():
+	painter = self
+	cache.disable_3d = true
+	cache.transparent_bg = true
+	cache.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(cache)
+	cache.add_child(panel)
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	panel.draw.connect(draw_panels)
+	super()
+
+func _process(dt):
+	super(dt)
+	if state in ["play","bench"]:
+		var current = [job,spell,xp,potions,sigils,area_name(),scale]
+		if current!=cached_state:
+			cached_state = current
+			cache.size = Vector2i(Vector2(1280,216)*scale)
+			panel.scale = scale
+			cache.render_target_update_mode = SubViewport.UPDATE_ONCE
+			panel.queue_redraw()
+
+func draw_panels():
+	painter = panel
+	var col = ACCENT[job]
+	frame(Rect2(445,10,390,50))
+	text(area_name(),640,43,23,GOLD,true)
+	frame(Rect2(16,12,238,44))
+	text("Shrines   %d / 3" % sigils if sigils<3 else "Slay the Inquisitor",135,41,18,CREAM,true)
+	frame(Rect2(1026,12,238,44))
+	text("M  Map    I  Pack    B  Spells",1145,40,16,DIM)
+	panel.draw_set_transform(Vector2(0,-504))
+	frame(Rect2(7,580,1266,133))
+	portrait(job,88,588,152)
+	text(JOBS[job]+"   •   Lv. "+str(level()),290,613,19,col,true)
 	bar(175,691,230,4,xp,8,GOLD)
 	for i in 3:
 		var x = 518+i*181
 		frame(Rect2(x-84,600,168,92),col if spell==i else EDGE)
 		text("[%d]"%(i+1),x,626,15,GOLD)
 		text(SPELLS[job][i],x,652,17,CREAM if level()>i else DIM,true)
-		text("%d MP"%COSTS[i] if level()>i else "Level %d"%(i+1),x,677,15,col if level()>i else DIM)
-		if spell==i:
-			bar(x-77,685,154,3,0.72-cooldown,0.72,col)
+		text("%d MP"%COSTS[job][i] if level()>i else "Level %d"%(i+1),x,677,15,col if level()>i else DIM)
 	text("H   Tonic × %d"%potions,1120,621,18,GOLD)
 	text("LMB   Attack     RMB   Cast",1120,654,16)
 	text("WASD   Move     Esc   Pause",1120,681,16,DIM)
+	painter = self
 
 func overlay():
 	box(0,0,1280,720,Color("06040bd0"))
@@ -172,7 +215,7 @@ func overlay():
 		text("Each corrupted shrine grants 10 maximum HP.",640,592,17,DIM)
 	elif state=="book":
 		for i in 3:
-			text("[%d]  %s     /     %d MP"%[i+1,SPELLS[job][i],COSTS[i]],640,211+i*145,23,GOLD,true)
+			text("[%d]  %s     /     %d MP"%[i+1,SPELLS[job][i],COSTS[job][i]],640,211+i*145,23,GOLD,true)
 			text(NOTES[job][i],640,247+i*145,19)
 			text("Selected" if spell==i else ("Available" if level()>i else "Unlock at level %d"%(i+1)),640,280+i*145,16,ACCENT[job])
 		text("Gain a level after four kills. Mana regenerates over time.",640,610,17,DIM)
@@ -182,7 +225,7 @@ func overlay():
 		var labels = ["Resume","[Q]  Graphics   /   "+PRESETS[quality],"[V]  Sound   /   "+("Off" if muted else "On"),"[R]  Abandon run","Quit game"]
 		for i in 5:
 			button(Rect2(405,251+i*55,470,48),labels[i])
-		text("F3   Performance       F11   Fullscreen",640,591,17,GOLD)
+		text("F3   Performance      F11   Fullscreen      T   VSync %s"%("off" if DisplayServer.window_get_vsync_mode()==DisplayServer.VSYNC_DISABLED else "on"),640,591,17,GOLD)
 	text("Esc    /    Return",640,655,16,DIM)
 
 func _draw():

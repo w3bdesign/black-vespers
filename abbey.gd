@@ -6,6 +6,7 @@ const DIRS = [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 var tiles = {}
 var lights = []
 var torches = []
+var last_flicker = -1.0
 var gate
 var secret
 var camera = Camera3D.new()
@@ -178,8 +179,21 @@ func build():
 		mesh.mesh = st.commit()
 		add_child(mesh)
 
-func animate(time):
+func set_detail(level):
 	for pair in torches:
-		var wave = sin(time*11+pair[0].position.z)
-		pair[1].modulate.a = 0.82+wave*0.18
-		pair[0].scale.y = 1+wave*0.07
+		pair[1].visible = level>0
+		pair[1].visibility_range_end = 12.0 if level==1 else 22.0
+		pair[0].visibility_range_end = camera.far
+
+func animate(time):
+	if time-last_flicker<0.065:
+		return
+	last_flicker = time
+	for pair in torches:
+		var torch = pair[0]
+		if torch.position.distance_squared_to(camera.position)>144.0:
+			continue
+		var wave = sin(time*11+torch.position.z)
+		if pair[1].visible:
+			pair[1].modulate.a = 0.82+wave*0.18
+		torch.scale.y = 1+wave*0.07
