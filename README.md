@@ -4,7 +4,13 @@ The abbey has kept you in chains for a century. Tonight you take it.
 
 **Black Vespers** is a single-player, first-person dungeon crawler built in Godot 4.4.1. Escape the crypt, corrupt three shrines, and face the High Inquisitor in the cathedral.
 
-![A Warlock casts Hellfire at a Paladin in the torchlit Sanctum](docs/screenshots/sanctum.png)
+## Gameplay demo
+
+[![A Necromancer raises a skeleton and casts Bone Shard in the crypt. Open the full gameplay video.](docs/demo/preview.gif)](docs/demo/black-vespers.mp4)
+
+[Watch the 22-second demo with game audio](docs/demo/black-vespers.mp4) · MP4 · 720p
+
+Follow a Necromancer from the crypt to the first shrine. The recording uses scripted player inputs in the game engine.
 
 ## Play on Windows
 
@@ -29,6 +35,8 @@ Choose a class with **1–3** or the arrow keys and press **Enter**. You can als
 ![A newly raised green servant advances toward the first sentinel in the Forgotten Crypts](docs/screenshots/servant.png)
 
 ## Survive the abbey
+
+![A Warlock casts Hellfire at a Paladin in the torchlit Sanctum](docs/screenshots/sanctum.png)
 
 - **Watch enemy hands.** When a guard winds up, step aside before the swing. Dodge glowing bolts by strafing or taking cover behind a pillar. Enemies briefly pursue your last known position.
 - **Find the shrines.** Open the map with **M** and look for gold diamonds. Stand beside each shrine and press **E** to restore health and mana and gain 10 maximum HP.
