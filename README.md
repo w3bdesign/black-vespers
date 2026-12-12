@@ -6,11 +6,11 @@ The abbey has kept you in chains for a century. Tonight you take it.
 
 ## Gameplay demo
 
-[![A Necromancer raises a skeleton and casts Bone Shard in the crypt. Open the full gameplay video.](docs/demo/preview.gif)](docs/demo/black-vespers.mp4)
+![A Necromancer raises a skeleton, fights through the abbey, and corrupts the first shrine.](docs/demo/preview.gif)
 
-[Watch the 22-second demo with game audio](docs/demo/black-vespers.mp4) · MP4 · 720p
+The full 22-second demo loops here without sound. It uses scripted player inputs in the game engine.
 
-Follow a Necromancer from the crypt to the first shrine. The recording uses scripted player inputs in the game engine.
+[Open the 720p MP4 with game audio](docs/demo/black-vespers.mp4) (7.9 MB). On GitHub, choose **Download raw file** to play it locally.
 
 ## Play on Windows
 
